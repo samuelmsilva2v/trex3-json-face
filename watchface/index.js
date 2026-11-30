@@ -94,6 +94,8 @@ const LEGACY = typeof hmUI !== 'undefined' ? hmUI : {}
 const EDIT_TYPE = zui.edit_type || LEGACY.edit_type || null
 const EDIT_GROUP = (widget && widget.WATCHFACE_EDIT_GROUP) || (LEGACY.widget && LEGACY.widget.WATCHFACE_EDIT_GROUP) || 65539
 const CURRENT_TYPE = (prop && prop.CURRENT_TYPE) || (LEGACY.prop && LEGACY.prop.CURRENT_TYPE) || 51
+// texto das linhas editáveis só no modo normal: na edição o relógio desenha a miniatura da opção no lugar
+const ONLY_NORMAL = (zui.show_level && zui.show_level.ONLY_NORMAL) || (LEGACY.show_level && LEGACY.show_level.ONLY_NORMAL) || 1
 const EDIT = 'edit/'
 const TIP = { x: 165, y: 50 } // etiqueta com o nome da opção aparece sobre a hora
 
@@ -147,7 +149,7 @@ function text(props) {
 
 /** Uma linha de "código": lista de tokens {text, color} lado a lado, em colunas monoespaçadas. */
 class CodeLine {
-  constructor(n, y, h, size, tokens) {
+  constructor(n, y, h, size, tokens, normalOnly = false) {
     this.y = y
     this.h = h
     this.size = size
@@ -165,7 +167,7 @@ class CodeLine {
     })
 
     this.widgets = tokens.map((t) =>
-      text({ x: CODE_X, y, w: 10, h, text: t.text, color: t.color, text_size: size })
+      text({ x: CODE_X, y, w: 10, h, text: t.text, color: t.color, text_size: size, ...(normalOnly ? { show_level: ONLY_NORMAL } : {}) })
     )
     this.layout()
   }
@@ -182,7 +184,9 @@ class CodeLine {
     const cw = this.size * ADV
     let col = 0
     this.tokens.forEach((t, i) => {
-      this.widgets[i].setProperty(prop.MORE, {
+      const w = this.widgets[i]
+      if (!w || !w.setProperty) return // no modo de edição o widget só-normal pode nem existir
+      w.setProperty(prop.MORE, {
         x: Math.round(CODE_X + col * cw),
         y: this.y,
         w: Math.ceil(t.text.length * cw) + this.size, // folga pra nunca entrar em modo de rolagem
@@ -196,14 +200,14 @@ class CodeLine {
 }
 
 /** Linha `  "chave": valor,` */
-function kv(n, y, key, value, color, comma = true) {
+function kv(n, y, key, value, color, comma = true, normalOnly = false) {
   const tokens = [
     { text: `  "${key}"`, color: C.key },
     { text: ': ', color: C.punct },
     { text: value, color },
     { text: comma ? ',' : '', color: C.punct }
   ]
-  return new CodeLine(n, y, LINE_H, SIZE, tokens)
+  return new CodeLine(n, y, LINE_H, SIZE, tokens, normalOnly)
 }
 
 WatchFace({
@@ -231,7 +235,7 @@ WatchFace({
       }))
     })
     const ci = currentType(cGroup, COMMENT_TYPE_BASE) - COMMENT_TYPE_BASE
-    new CodeLine(1, y, LINE_H, COMMENT_SIZE, [{ text: COMMENTS[ci] || COMMENTS[0], color: C.comment }])
+    new CodeLine(1, y, LINE_H, COMMENT_SIZE, [{ text: COMMENTS[ci] || COMMENTS[0], color: C.comment }], !!cGroup)
     y += LINE_H
 
     new CodeLine(2, y, LINE_H, SIZE, [{ text: '{', color: C.punct }])
@@ -243,6 +247,7 @@ WatchFace({
     const names = Object.keys(FIELDS)
     this.slots = SLOT_DEFAULTS.map((def, i) => {
       let name = def
+      let editable = false
       if (EDIT_TYPE) {
         const group = editGroup({
           edit_id: 101 + i,
@@ -254,8 +259,9 @@ WatchFace({
         })
         const t = currentType(group, EDIT_TYPE[FIELDS[def].edit])
         name = names.find((n) => EDIT_TYPE[FIELDS[n].edit] === t) || def
+        editable = !!group
       }
-      const line = kv(4 + i, y, name, 'null', C.nul, i < SLOT_DEFAULTS.length - 1)
+      const line = kv(4 + i, y, name, 'null', C.nul, i < SLOT_DEFAULTS.length - 1, editable)
       y += LINE_H
       return { name, line }
     })
